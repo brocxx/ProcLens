@@ -28,35 +28,72 @@ does not reproduce the host operating system's scheduler.
 
 ## Build and test
 
-Requirements: GCC with C99 support, GNU Make, and Node.js. From the repository
-root in an MSYS2 UCRT64 shell:
+Requirements: GCC with C99 support, GNU Make, and Node.js.
+
+For complete Windows installation and setup instructions, see
+[How to Run ProcLens on Windows](./docs/HOW_TO_RUN.md).
+
+From the repository root in an MSYS2 UCRT64 shell:
 
 ```sh
 make test
-make cli
-make server
 ```
 
 `make test` uses strict C99 warnings and runs the C suite, JavaScript syntax
 check, and UI renderer checks. The renderer tests use a minimal DOM double; they
 are not browser visual tests.
 
-## Run
+## Run in MSYS2 UCRT64
 
-Start the local server from the repository root:
+Close and reopen MSYS2 UCRT64 after installing Node.js, then verify it is
+available:
 
 ```sh
+node --version
+which node
+```
+
+If Node.js is installed in Windows but UCRT64 cannot find it:
+
+```sh
+export PATH="/c/Program Files/nodejs:$PATH"
+node --version
+```
+
+Enter the project directory and run the tests:
+
+```sh
+cd ".../ProcLens"
+make test
+```
+
+### Run the web application
+
+Each executable is built separately. Building the CLI does not prevent the
+server from being built afterward.
+
+```sh
+make server
 ./build/proclens_server
 ```
 
-Then open <http://127.0.0.1:8080>. The server only binds to loopback. Keep the
-server running while using the interface.
+Keep the terminal open and visit <http://127.0.0.1:8080>. The server only
+binds to loopback. Press `Ctrl+C` to stop it.
 
-For the standalone terminal interface:
+### Run in the CLI
+
+Open MSYS2 UCRT64, enter the project directory, and build the terminal interface:
 
 ```sh
+cd ".../ProcLens"
+make cli
 ./build/proclens_cli
 ```
+
+Use the numbered menu, or press `Ctrl+C`/select **Exit** to close the CLI.
+
+You can build and run `make server` again separately if you need the web
+interface after closing the CLI.
 
 ## Live API contract test
 
@@ -72,6 +109,7 @@ host.
 
 ## Project guide
 
+- [How to run ProcLens on Windows](./docs/HOW_TO_RUN.md)
 - [Implementation phases and current status](./PROGRESS.md)
 - [Exam notes and core scheduling concepts](./docs/EXAM_NOTES.md)
 - [Presentation/demo walkthrough](./docs/DEMO_SCRIPT.md)
