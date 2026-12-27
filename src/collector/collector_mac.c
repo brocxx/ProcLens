@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <limits.h>
 
 static char *copy_text(const char *text)
 {
@@ -15,6 +16,23 @@ static char *copy_text(const char *text)
         memcpy(copy, text, length);
     }
     return copy;
+}
+
+static int parse_cpu_time_ms(const char *text, unsigned long long *milliseconds)
+{
+    unsigned long long hours, minutes, seconds;
+    unsigned int fraction = 0;
+    int used = 0;
+    if (text == NULL || milliseconds == NULL) return 0;
+    if (sscanf(text, "%llu:%llu:%llu.%3u%n", &hours, &minutes, &seconds, &fraction, &used) < 3) {
+        used = 0; fraction = 0;
+        if (sscanf(text, "%llu:%llu.%3u%n", &minutes, &seconds, &fraction, &used) < 2) return 0;
+        hours = 0;
+    }
+    if (text[used] != 0 || minutes >= 60 || seconds >= 60) return 0;
+    if (hours > (ULLONG_MAX / 1000ULL - minutes * 60ULL - seconds) / 3600ULL) return 0;
+    *milliseconds = (hours * 3600ULL + minutes * 60ULL + seconds) * 1000ULL + fraction;
+    return 1;
 }
 
 int collector_init(Collector *collector)
@@ -55,12 +73,14 @@ int collector_sample(Collector *collector, unsigned long sample_index,
         ProcessRecord record;
         unsigned long pid;
         unsigned long ppid;
-        unsigned long long cpu_seconds;
+        unsigned long long cpu_ms;
         long priority;
         unsigned long long memory;
+        char cpu_time[32];
         char name[256];
-        if (sscanf(line, "%lu %lu %llu %ld %llu %255[^\n]", &pid, &ppid,
-                   &cpu_seconds, &priority, &memory, name) != 6) {
+        if (sscanf(line, "%lu %lu %31s %ld %llu %255[^\n]", &pid, &ppid,
+                   cpu_time, &priority, &memory, name) != 6 ||
+            !parse_cpu_time_ms(cpu_time, &cpu_ms)) {
             continue;
         }
         process_record_init(&record);
@@ -69,7 +89,7 @@ int collector_sample(Collector *collector, unsigned long sample_index,
         record.name = copy_text(name);
         record.start_time = copy_text("unavailable");
         record.os = copy_text("macos");
-        record.cpu_time_ms = cpu_seconds * 1000ULL;
+        record.cpu_time_ms = cpu_ms;
         record.priority_raw = priority;
         record.memory_kb = memory;
         record.sample_index = sample_index;

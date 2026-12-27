@@ -6,13 +6,13 @@ These conventions are fixed for the project unless a later design review explici
 
 - One simulated tick is one millisecond and all simulated times are integer values.
 - The simulator models one CPU only.
-- Smaller priority numbers mean higher priority; the normalized range is 0-9.
+- Larger priority numbers mean higher priority; the normalized range is 0-9.
 - Context-switch cost is charged only when the CPU changes to a different process. It is not charged on the first dispatch, when the same process continues, or during idle time.
-- Every tie is deterministic: earlier arrival first, then lower PID.
+- Every tie is deterministic: earlier arrival first, then lower PID. Priority ties use this same order.
 
 ## Aging and starvation
 
-- Every `aging_interval` ticks a job waits in the ready queue, its effective priority improves by `aging_amount`, clamped at 0.
+- Every `aging_interval` ticks a job waits in the ready queue, its effective priority improves by `aging_amount`, clamped at 9.
 - A job's wait counter resets when it runs.
 - A job is starved when its waiting time exceeds `starvation_factor * average_burst`.
 - The default starvation factor is 5.

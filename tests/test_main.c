@@ -196,9 +196,11 @@ static int test_priority_aging_and_context_switch(void)
     TEST_ASSERT(simulate_priority(jobs, 2, 0, 0, 0, 3, &result));
     TEST_ASSERT(simulation_validate(jobs, 2, &result));
     TEST_ASSERT(result.context_switches == 1);
+    event = dynamic_array_at(&result.events, 0);
+    TEST_ASSERT(event->kind == EVENT_RUN && event->pid == 2);
     event = dynamic_array_at(&result.events, 1);
-    TEST_ASSERT(event->kind == EVENT_CONTEXT_SWITCH && event->start_tick == 2 &&
-                event->end_tick == 5);
+    TEST_ASSERT(event->kind == EVENT_CONTEXT_SWITCH && event->start_tick == 1 &&
+                event->end_tick == 4);
     simulation_result_destroy(&result);
 
     jobs[0].pid = 10; jobs[0].arrival_tick = 0; jobs[0].burst_tick = 6;
@@ -347,7 +349,7 @@ static int test_group_advisor_and_whatif(void)
 
     job_init(&jobs[0]);
     jobs[0].pid = 10; jobs[0].name = "ffmpeg.exe";
-    jobs[0].arrival_tick = 0; jobs[0].burst_tick = 30; jobs[0].remaining_tick = 30; jobs[0].priority = 2;
+    jobs[0].arrival_tick = 0; jobs[0].burst_tick = 30; jobs[0].remaining_tick = 30; jobs[0].priority = 8;
 
     job_init(&jobs[1]);
     jobs[1].pid = 11; jobs[1].name = "chrome.exe";

@@ -192,6 +192,7 @@ int simulate_fcfs(const Job *jobs, size_t count, unsigned long long context_cost
 {
     Job *ordered;
     size_t index;
+    Queue ready;
     unsigned long previous_pid = 0;
     unsigned long long time = 0;
     unsigned long long busy = 0;
@@ -207,11 +208,21 @@ int simulate_fcfs(const Job *jobs, size_t count, unsigned long long context_cost
         memcpy(ordered, jobs, count * sizeof(*ordered));
         qsort(ordered, count, sizeof(*ordered), job_order);
     }
+    queue_init(&ready);
     for (index = 0; index < count; index++) {
-        const Job *job = &ordered[index];
+        if (!queue_push(&ready, &ordered[index])) {
+            queue_destroy(&ready, NULL);
+            free(ordered);
+            simulation_result_destroy(result);
+            return 0;
+        }
+    }
+    for (index = 0; index < count; index++) {
+        const Job *job = queue_pop(&ready);
         if (time < job->arrival_tick) {
             if (!add_event(result, 0, time, job->arrival_tick, EVENT_IDLE)) {
                 free(ordered);
+                queue_destroy(&ready, NULL);
                 return 0;
             }
             time = job->arrival_tick;
@@ -220,6 +231,7 @@ int simulate_fcfs(const Job *jobs, size_t count, unsigned long long context_cost
             if (!add_event(result, 0, time, time + context_cost,
                            EVENT_CONTEXT_SWITCH)) {
                 free(ordered);
+                queue_destroy(&ready, NULL);
                 return 0;
             }
             time += context_cost;
@@ -229,12 +241,14 @@ int simulate_fcfs(const Job *jobs, size_t count, unsigned long long context_cost
             !add_event(result, job->pid, time, time + job->burst_tick,
                        EVENT_RUN)) {
             free(ordered);
+            queue_destroy(&ready, NULL);
             return 0;
         }
         time += job->burst_tick;
         busy += job->burst_tick;
         previous_pid = job->pid;
     }
+    queue_destroy(&ready, NULL);
     free(ordered);
     result->makespan = time;
     result->utilization = time == 0 ? 0.0 : (double)busy / (double)time;
@@ -272,24 +286,42 @@ static int better_job(const Job *jobs, const unsigned long long *remaining,
                          time - jobs[candidate].arrival_tick : 0;
         current_wait = time > jobs[current].arrival_tick ?
                        time - jobs[current].arrival_tick : 0;
-        candidate_key = jobs[candidate].priority;
+            candidate_key = jobs[candidate].priority;
         current_key = jobs[current].priority;
         if (aging_interval > 0 && aging_amount > 0) {
-            candidate_key = candidate_key >
-                            (candidate_wait / aging_interval) * aging_amount ?
-                            candidate_key - (candidate_wait / aging_interval) * aging_amount : 0;
-            current_key = current_key >
-                          (current_wait / aging_interval) * aging_amount ?
-                          current_key - (current_wait / aging_interval) * aging_amount : 0;
+            unsigned long long candidate_boost = (candidate_wait / aging_interval) * aging_amount;
+            unsigned long long current_boost = (current_wait / aging_interval) * aging_amount;
+            candidate_key = candidate_boost >= 9 - candidate_key ? 9 : candidate_key + candidate_boost;
+            current_key = current_boost >= 9 - current_key ? 9 : current_key + current_boost;
         }
     }
     if (candidate_key != current_key) {
-        return candidate_key < current_key;
+        if (policy == POLICY_SJF || policy == POLICY_SRTF) return candidate_key < current_key;
+        return candidate_key > current_key;
     }
     if (jobs[candidate].arrival_tick != jobs[current].arrival_tick) {
         return jobs[candidate].arrival_tick < jobs[current].arrival_tick;
     }
     return jobs[candidate].pid < jobs[current].pid;
+}
+
+typedef struct {
+    size_t index;
+    unsigned long long key;
+    unsigned long long arrival;
+    unsigned long pid;
+    int descending;
+} ReadyCandidate;
+
+static int ready_candidate_order(const void *left, const void *right)
+{
+    const ReadyCandidate *a = left, *b = right;
+    if (a->key != b->key) {
+        if (a->descending) return a->key > b->key ? -1 : 1;
+        return a->key < b->key ? -1 : 1;
+    }
+    if (a->arrival != b->arrival) return a->arrival < b->arrival ? -1 : 1;
+    return a->pid < b->pid ? -1 : a->pid != b->pid;
 }
 
 static size_t choose_ready_job(const Job *jobs, const unsigned long long *remaining,
@@ -299,6 +331,32 @@ static size_t choose_ready_job(const Job *jobs, const unsigned long long *remain
 {
     size_t index;
     size_t selected = (size_t)-1;
+    if (policy == POLICY_SJF || policy == POLICY_PRIORITY) {
+        BinaryHeap heap;
+        ReadyCandidate *candidates = count ? malloc(count * sizeof(*candidates)) : NULL;
+        size_t length = 0;
+        int usable = (count == 0 || candidates != NULL) &&
+                     binary_heap_init(&heap, ready_candidate_order);
+        if (usable) {
+            for (index = 0; index < count; index++) {
+                if (remaining[index] == 0 || jobs[index].arrival_tick > time) continue;
+                candidates[length].index = index;
+                candidates[length].key = policy == POLICY_SJF ? jobs[index].burst_tick : jobs[index].priority;
+                candidates[length].arrival = jobs[index].arrival_tick;
+                candidates[length].pid = jobs[index].pid;
+                candidates[length].descending = policy == POLICY_PRIORITY;
+                if (!binary_heap_push(&heap, &candidates[length])) { usable = 0; break; }
+                length++;
+            }
+            if (usable) {
+                ReadyCandidate *best = binary_heap_pop(&heap);
+                selected = best == NULL ? (size_t)-1 : best->index;
+            }
+            binary_heap_destroy(&heap);
+        }
+        free(candidates);
+        if (usable) return selected;
+    }
     for (index = 0; index < count; index++) {
         if (remaining[index] == 0 || jobs[index].arrival_tick > time) {
             continue;

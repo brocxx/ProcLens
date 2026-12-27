@@ -366,7 +366,7 @@ int advisor_model_group_action(const Job *jobs, size_t count,
             }
         } else {
             Job copy = jobs[i];
-            copy.priority = 9;
+            copy.priority = 0;
             modeled[modeled_count++] = copy;
             after_burst += copy.burst_tick;
         }

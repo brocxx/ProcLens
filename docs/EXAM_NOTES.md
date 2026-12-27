@@ -26,7 +26,7 @@ priority. Deterministic ties use earlier arrival first, then lower PID.
 | SJF | Shortest available burst | No |
 | SRTF | Shortest remaining burst | Yes |
 | Round Robin | FIFO ready order, bounded by quantum | At quantum expiry |
-| Priority | Lowest numeric priority | Yes |
+| Priority | Highest numeric priority | Yes |
 | Priority with Aging | Priority selection with waiting-based priority improvement | Yes |
 
 These are simulator policies. Their trade-offs depend on the input workload and
