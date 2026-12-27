@@ -17,7 +17,7 @@ const color = pid => colors[Math.abs(Number(pid)) % colors.length];
 let state = {observed:[],jobs:[],runs:[],groups:[],recommendation:null,validation:null,mode:'empty'};
 let connected=false, busy=false, error='', active='overview', view='observed', filter='', sort='pid', cursor=0, playing=false, frame=0, chosen=0, second=1, secondarySelected=false;
 let config={quantum:2,context:0,interval:4,amount:1,algorithms:[0,1,2,3,4,5]};
-let sweep=null, advice=null, toastTimer;
+let sweep=null, advice=null, diagnosis=null, whatif=null, toastTimer;
 const content=$('#content');
 
 function notify(message){$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),5000);}
@@ -132,6 +132,7 @@ function adaptive(){
   const r=state.recommendation,features=r?.features;
   return heading('EXPLAINABLE ASSISTANCE','A recommendation, with reasons.','Rule-based guidance and modeled what-if experiments.',button('recommend','Analyze workload',true))+
   `<div class="grid two"><section class="card recommendation"><div class="eyebrow">SUGGESTED POLICY</div>${r?`<h2>${esc(r.name??r.policy_name??policies[r.policy]??r.policy)}</h2><p>${esc(r.explanation)}</p><span class="badge">RULE-BASED · NOT AN OPTIMUM GUARANTEE</span>`:empty('Waiting for analysis','Load a workload, then ask the C engine for a recommendation.')}</section><section class="card"><h2>What drove this decision?</h2>${features?Object.entries(features).map(([k,v])=>`<div class="feature"><span>${esc(k.replaceAll('_',' '))}</span><span class="mono">${fmt(v,3)}</span></div>`).join(''):empty('No features yet','Features come directly from the backend analyzer.')}</section></div>`+
+  `<section class="card spacer"><h2>System Performance Advisor</h2><p>Identify CPU contention across application groups and simulate recommended actions without touching live OS processes.</p><div class="actions">${button('advisor-analyze','Analyze system workload')}</div>${diagnosis?`<div class="callout spacer"><strong>PROBLEM DETECTED</strong><p>${esc(diagnosis.problem)}</p><strong>RECOMMENDED ACTIONS</strong><ol>${diagnosis.actions.map((a,idx)=>`<li>${esc(a.title)} <button class="button" data-whatif-target="${esc(a.target_group)}" data-whatif-action="${esc(a.action)}" data-whatif-focus="${esc(diagnosis.focus_group)}">${idx===0&&whatif&&whatif.action===a.action&&whatif.target_group===a.target_group?'Simulated':'Simulate What-If'}</button></li>`).join('')}</ol></div>`:'<div class="callout spacer">Click "Analyze system workload" to diagnose contention and generate ranked actions.</div>'}${whatif?`<div class="spacer"><strong>WHAT-IF ANALYSIS (${esc(whatif.target_group)} · ${esc(whatif.action)})</strong><table class="table spacer"><thead><tr><th>Metric</th><th>Before</th><th>After</th></tr></thead><tbody><tr><td>Avg. waiting time</td><td>${fmt(whatif.before?.average_waiting)} ms</td><td>${fmt(whatif.after?.average_waiting)} ms</td></tr><tr><td>${esc(whatif.focus_group||'Focus app')} response time</td><td>${fmt(whatif.before_focus_response)} ms</td><td>${fmt(whatif.after_focus_response)} ms</td></tr><tr><td>CPU workload reduction</td><td>—</td><td>${fmt(whatif.workload_reduction_pct,0)}%</td></tr></tbody></table><p class="stat-note">Estimated using simulation. Real OS processes unchanged.</p></div>`:''}</section>`+
   `<div class="grid two spacer"><section class="card"><h2>Validation, not a promise</h2><p>Measure the heuristic against candidate policies on seeded workloads.</p>${button('validate','Run 500-workload validation')}<div class="callout">${state.validation?`<pre>${esc(JSON.stringify(state.validation,null,2))}</pre>`:'No validation run recorded. No accuracy percentage is claimed.'}</div></section><section class="card"><h2>Priority what-if</h2><p>Model a priority change. No operating-system settings are changed.</p><div class="actions"><label>Target PID <select id="advisor-pid">${state.jobs.map(j=>`<option value="${j.pid}">PID ${esc(j.pid)}</option>`).join('')}</select></label><label>New priority <input id="advisor-priority" type="number" min="0" max="9" value="9"></label>${button('advisor','Model change')}</div>${advice?`<div class="callout"><strong>MODELED RESULT</strong><pre>${esc(JSON.stringify(advice,null,2))}</pre></div>`:'<div class="callout">Smaller numbers mean higher priority. This backend currently models a single job; group-wide modeling is not claimed.</div>'}</section></div>`;
 }
 function log(){
@@ -175,8 +176,8 @@ function play(){
   if(cursor>=Number($('#scrub').max))cursor=0;frame=requestAnimationFrame(step);
 }
 function bind(){
-  listen('demo','click',async()=>{sweep=null;advice=null;cursor=0;await action('/api/demo','Synthetic workload loaded.');});
-  listen('capture','click',async()=>{sweep=null;advice=null;cursor=0;await action('/api/capture?seconds=3','Read-only capture complete.');});
+  listen('demo','click',async()=>{sweep=null;advice=null;diagnosis=null;whatif=null;cursor=0;await action('/api/demo','Synthetic workload loaded.');});
+  listen('capture','click',async()=>{sweep=null;advice=null;diagnosis=null;whatif=null;cursor=0;await action('/api/capture?seconds=3','Read-only capture complete.');});
   listen('run','click',async()=>{if(!state.jobs.length){notify('Load a demo or capture processes first.');return;}if(!config.algorithms.length){notify('Select at least one policy.');return;}const result=await action('/api/simulate?'+new URLSearchParams({...config,algorithms:config.algorithms.join(',')}),'Simulation complete.');if(result)location.hash='gantt';});
   $$('[data-policy]').forEach(el=>el.addEventListener('change',()=>{config.algorithms=$$('[data-policy]:checked').map(c=>Number(c.dataset.policy));}));
   ['quantum','context','interval','amount'].forEach(id=>listen(id,'input',event=>{config[id]=Number(event.target.value);$('#'+id+'-value').textContent=config[id]+(id==='amount'?'':' ms');}));
@@ -193,6 +194,8 @@ function bind(){
   listen('validate','click',()=>action('/api/validate','Validation complete.'));
   listen('sweep','click',async()=>{const data=await action(`/api/sweep?context=${config.context}`,'Quantum sweep complete.');if(data){sweep=data;render();}});
   listen('advisor','click',async()=>{const pid=$('#advisor-pid').value,priority=$('#advisor-priority').value;if(!pid){notify('Load jobs first.');return;}const data=await action('/api/advisor?'+new URLSearchParams({pid,priority}),'Modeled experiment complete.');if(data){advice=data;render();}});
+  listen('advisor-analyze','click',async()=>{if(!state.jobs.length){notify('Load jobs first.');return;}const data=await action('/api/advisor/analyze','System workload diagnosed.');if(data){diagnosis=data;whatif=data.whatif??null;render();}});
+  $$('[data-whatif-target]').forEach(el=>el.addEventListener('click',async()=>{const data=await action('/api/advisor/whatif?'+new URLSearchParams({target:el.dataset.whatifTarget,action:el.dataset.whatifAction,focus:el.dataset.whatifFocus||''}),'What-if simulation complete.');if(data){whatif=data;render();}}));
 }
 function route(){stop();active=location.hash.slice(1);if(!screens[active])active='overview';filter='';render();}
 function palette(){const dialog=$('#palette');if(!dialog.open)dialog.showModal();$('#command-search').value='';populateCommands('');$('#command-search').focus();}

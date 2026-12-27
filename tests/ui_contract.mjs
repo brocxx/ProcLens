@@ -60,6 +60,16 @@ const validation = await json('/api/validate', 'POST');
 assert.ok(validation.validation?.runs > 0);
 await json('/api/sweep?context=1', 'POST');
 await json(`/api/advisor?pid=${state.jobs[0].pid}&priority=9`, 'POST');
+const analyzed = await json('/api/advisor/analyze', 'POST');
+assert.ok(analyzed.problem && Array.isArray(analyzed.actions) && analyzed.actions.length > 0);
+assert.ok(analyzed.whatif && analyzed.whatif.before && analyzed.whatif.after);
+const firstAction = analyzed.actions[0];
+const whatifRes = await json('/api/advisor/whatif?' + new URLSearchParams({
+  target: firstAction.target_group,
+  action: firstAction.action,
+  focus: analyzed.focus_group || ''
+}), 'POST');
+assert.ok(typeof whatifRes.workload_reduction_pct === 'number');
 for (const format of ['json','csv','text']) {
   const response = await fetch(`${base}/api/export?format=${format}`);
   assert.equal(response.status,200);

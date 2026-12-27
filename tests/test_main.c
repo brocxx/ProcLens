@@ -339,6 +339,52 @@ static int test_adaptive_and_advisor(void)
     return 0;
 }
 
+static int test_group_advisor_and_whatif(void)
+{
+    Job jobs[4];
+    AdvisorDiagnosis diag;
+    AdvisorWhatIfResult whatif;
+
+    job_init(&jobs[0]);
+    jobs[0].pid = 10; jobs[0].name = "ffmpeg.exe";
+    jobs[0].arrival_tick = 0; jobs[0].burst_tick = 30; jobs[0].remaining_tick = 30; jobs[0].priority = 2;
+
+    job_init(&jobs[1]);
+    jobs[1].pid = 11; jobs[1].name = "chrome.exe";
+    jobs[1].arrival_tick = 0; jobs[1].burst_tick = 10; jobs[1].remaining_tick = 10; jobs[1].priority = 3;
+
+    job_init(&jobs[2]);
+    jobs[2].pid = 12; jobs[2].name = "chrome.exe";
+    jobs[2].arrival_tick = 0; jobs[2].burst_tick = 10; jobs[2].remaining_tick = 10; jobs[2].priority = 3;
+
+    job_init(&jobs[3]);
+    jobs[3].pid = 13; jobs[3].name = "code.exe";
+    jobs[3].arrival_tick = 1; jobs[3].burst_tick = 4; jobs[3].remaining_tick = 4; jobs[3].priority = 4;
+
+    TEST_ASSERT(advisor_diagnose_workload(jobs, 4, &diag));
+    TEST_ASSERT(diag.problem[0] != '\0');
+    TEST_ASSERT(strcmp(diag.focus_group, "code.exe") == 0);
+    TEST_ASSERT(diag.action_count >= 2);
+
+    advisor_whatif_init(&whatif);
+    TEST_ASSERT(advisor_model_group_action(jobs, 4, "ffmpeg.exe",
+                                           ADVISOR_ACTION_PAUSE, "code.exe", 0, &whatif));
+    TEST_ASSERT(whatif.workload_reduction_pct > 50.0);
+    TEST_ASSERT(whatif.after.average_waiting < whatif.before.average_waiting);
+
+    TEST_ASSERT(advisor_model_group_action(jobs, 4, "chrome.exe",
+                                           ADVISOR_ACTION_REDUCE, "code.exe", 0, &whatif));
+    TEST_ASSERT(whatif.workload_reduction_pct > 10.0);
+
+    TEST_ASSERT(advisor_model_group_action(jobs, 4, "ffmpeg.exe",
+                                           ADVISOR_ACTION_LOWER_PRIORITY, "code.exe", 0, &whatif));
+    TEST_ASSERT(whatif.after_focus_response < whatif.before_focus_response);
+    TEST_ASSERT(whatif.workload_reduction_pct == 0.0);
+
+    advisor_whatif_destroy(&whatif);
+    return 0;
+}
+
 int main(void)
 {
     if (test_process_record_defaults() != 0) {
@@ -354,9 +400,10 @@ int main(void)
         test_comparison_and_reports() != 0 ||
         test_group_summary_and_conversion() != 0 ||
         test_sample_conversion_aggregates_processes() != 0 ||
-        test_adaptive_and_advisor() != 0) {
+        test_adaptive_and_advisor() != 0 ||
+        test_group_advisor_and_whatif() != 0) {
         return 1;
     }
-    puts("PASS: Phase 1 through Phase 8 tests (12 test groups)");
+    puts("PASS: Phase 1 through Phase 8 tests (13 test groups)");
     return 0;
 }

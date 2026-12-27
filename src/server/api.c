@@ -426,6 +426,95 @@ static int advisor(ApiState *state, const char *query, FILE *file)
     return ok ? 200 : failure(file,422,"PID not in workload or simulation failed.");
 }
 
+static void write_whatif_json(FILE *file, const AdvisorWhatIfResult *r)
+{
+    fputs("{\"label\":\"Estimated using simulation. Real OS processes unchanged.\",\"target_group\":", file);
+    json_string(file, r->target_group);
+    fputs(",\"focus_group\":", file);
+    json_string(file, r->focus_group);
+    fputs(",\"action\":", file);
+    json_string(file, advisor_action_name(r->action));
+    fprintf(file, ",\"before_focus_response\":%.8f,\"after_focus_response\":%.8f,"
+                  "\"workload_reduction_pct\":%.8f,\"before\":{",
+            r->before_focus_response, r->after_focus_response,
+            r->workload_reduction_pct);
+    write_metrics(file, &r->before);
+    fputs("},\"after\":{", file);
+    write_metrics(file, &r->after);
+    fputs("}}", file);
+}
+
+static int advisor_analyze_route(ApiState *state, FILE *file)
+{
+    AdvisorDiagnosis diag;
+    AdvisorWhatIfResult whatif;
+    int has_whatif = 0;
+    size_t i;
+
+    if (!workload_allowed(state)) return failure(file,422,"Load a bounded workload first.");
+    if (!advisor_diagnose_workload((Job *)state->jobs.data, state->jobs.length, &diag))
+        return failure(file,422,"Unable to diagnose current workload.");
+
+    advisor_whatif_init(&whatif);
+    if (diag.action_count > 0) {
+        has_whatif = advisor_model_group_action(
+            (Job *)state->jobs.data, state->jobs.length,
+            diag.actions[0].target_group, diag.actions[0].kind,
+            diag.focus_group, 0, &whatif);
+    }
+
+    fputs("{\"problem\":", file);
+    json_string(file, diag.problem);
+    fputs(",\"focus_group\":", file);
+    json_string(file, diag.focus_group);
+    fputs(",\"actions\":[", file);
+    for (i = 0; i < diag.action_count; i++) {
+        const AdvisorAction *a = &diag.actions[i];
+        if (i > 0) fputc(',', file);
+        fputs("{\"target_group\":", file);
+        json_string(file, a->target_group);
+        fputs(",\"action\":", file);
+        json_string(file, advisor_action_name(a->kind));
+        fputs(",\"title\":", file);
+        json_string(file, a->title);
+        fprintf(file, ",\"job_count\":%zu,\"total_burst\":%llu}",
+                a->job_count, a->total_burst);
+    }
+    fputs("],\"whatif\":", file);
+    if (has_whatif) write_whatif_json(file, &whatif);
+    else fputs("null", file);
+    fputc('}', file);
+
+    advisor_whatif_destroy(&whatif);
+    return 200;
+}
+
+static int advisor_whatif_route(ApiState *state, const char *query, FILE *file)
+{
+    char target[64] = {0};
+    char action_name[32] = {0};
+    char focus[64] = {0};
+    AdvisorActionKind action;
+    AdvisorWhatIfResult whatif;
+    int t_found, a_found, f_found, ok;
+
+    if (!workload_allowed(state)) return failure(file,422,"Load a bounded workload first.");
+    t_found = query_value(query, "target", target, sizeof(target));
+    a_found = query_value(query, "action", action_name, sizeof(action_name));
+    f_found = query_value(query, "focus", focus, sizeof(focus));
+    if (t_found <= 0 || a_found <= 0 || f_found < 0 ||
+        !advisor_action_from_name(action_name, &action)) {
+        return failure(file,400,"Provide valid target and action (pause, reduce, lower_priority).");
+    }
+
+    advisor_whatif_init(&whatif);
+    ok = advisor_model_group_action((Job *)state->jobs.data, state->jobs.length,
+                                    target, action, focus, 0, &whatif);
+    if (ok) write_whatif_json(file, &whatif);
+    advisor_whatif_destroy(&whatif);
+    return ok ? 200 : failure(file,422,"Target group not found or action cannot be simulated.");
+}
+
 static int sweep(ApiState *state, const char *query, FILE *file)
 {
     const unsigned long long quanta[] = {1,2,4,8,16,32};
@@ -493,6 +582,8 @@ int api_handle(ApiState *state,const char *method,const char *path,
     if (strcmp(path,"/api/capture")==0) return capture(state,query,file);
     if (strcmp(path,"/api/simulate")==0) return simulate(state,query,file);
     if (strcmp(path,"/api/advisor")==0) return advisor(state,query,file);
+    if (strcmp(path,"/api/advisor/analyze")==0) return advisor_analyze_route(state,file);
+    if (strcmp(path,"/api/advisor/whatif")==0) return advisor_whatif_route(state,query,file);
     if (strcmp(path,"/api/sweep")==0) return sweep(state,query,file);
     if (strcmp(path,"/api/recommend")==0) {
         if (!workload_allowed(state)) return failure(file,422,"Load a bounded workload first.");
