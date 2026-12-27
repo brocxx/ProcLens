@@ -35,6 +35,24 @@ typedef struct {
     double accuracy;
 } AdaptiveValidation;
 
+typedef struct {
+    unsigned long long quantum;
+    unsigned long long context_switches;
+    unsigned long long makespan;
+    double average_waiting;
+    double average_response;
+    double average_turnaround;
+    double score;
+} QuantumCandidatePoint;
+
+typedef struct {
+    QuantumCandidatePoint points[6];
+    size_t count;
+    unsigned long long optimal_quantum;
+    double optimal_score;
+    char explanation[256];
+} QuantumOptimizationResult;
+
 int adaptive_analyze(const Job *jobs, size_t count, WorkloadFeatures *features);
 int adaptive_recommend(const Job *jobs, size_t count,
                        AdaptiveRecommendation *recommendation);
@@ -50,6 +68,9 @@ int adaptive_validate(size_t workload_count, unsigned long seed,
                       AdaptiveValidation *validation);
 int adaptive_write_report(FILE *file, const AdaptiveRecommendation *recommendation,
                           const AdaptiveValidation *validation);
+int adaptive_optimize_quantum(const Job *jobs, size_t count,
+                              unsigned long long context_cost,
+                              QuantumOptimizationResult *result);
 
 #endif
 

@@ -517,25 +517,28 @@ static int advisor_whatif_route(ApiState *state, const char *query, FILE *file)
 
 static int sweep(ApiState *state, const char *query, FILE *file)
 {
-    const unsigned long long quanta[] = {1,2,4,8,16,32};
-    SimulationResult runs[6];
+    QuantumOptimizationResult opt;
     unsigned long cost;
-    size_t i,j;
+    size_t i;
     if (!workload_allowed(state)) return failure(file,422,"Load a bounded workload first.");
     if (!number(query,"context",0,0,10,&cost)) return failure(file,400,"Context cost must be 0-10 ms.");
-    for(i=0;i<6;i++) simulation_result_init(&runs[i]);
-    for(i=0;i<6;i++) {
-        if (!simulate_round_robin((Job *)state->jobs.data,state->jobs.length,quanta[i],cost,&runs[i])) {
-            for(j=0;j<6;j++) simulation_result_destroy(&runs[j]);
-            return failure(file,500,"Quantum sweep failed.");
-        }
+    if (!adaptive_optimize_quantum((Job *)state->jobs.data,state->jobs.length,cost,&opt)) {
+        return failure(file,500,"Quantum sweep failed.");
     }
-    fputs("{\"points\":[",file);
-    for(i=0;i<6;i++) {
-        fprintf(file,"%s{\"quantum\":%llu,\"context_switches\":%llu}",i ? "," : "",quanta[i],runs[i].context_switches);
-        simulation_result_destroy(&runs[i]);
+    fprintf(file,"{\"optimal_quantum\":%llu,\"optimal_score\":%.4f,\"explanation\":",
+            opt.optimal_quantum,opt.optimal_score);
+    json_string(file,opt.explanation);
+    fputs(",\"points\":[",file);
+    for(i=0;i<opt.count;i++) {
+        const QuantumCandidatePoint *p=&opt.points[i];
+        fprintf(file,"%s{\"quantum\":%llu,\"context_switches\":%llu,\"makespan\":%llu,"
+                     "\"average_waiting\":%.4f,\"average_response\":%.4f,"
+                     "\"average_turnaround\":%.4f,\"score\":%.4f}",
+                i ? "," : "",p->quantum,p->context_switches,p->makespan,
+                p->average_waiting,p->average_response,p->average_turnaround,p->score);
     }
-    fputs("]}",file); return 200;
+    fputs("]}",file);
+    return 200;
 }
 
 static int export_report(ApiState *state,const char *query,FILE *file,const char **type)

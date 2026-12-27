@@ -385,6 +385,31 @@ static int test_group_advisor_and_whatif(void)
     return 0;
 }
 
+static int test_quantum_optimizer(void)
+{
+    Job jobs[4];
+    QuantumOptimizationResult opt_no_cost, opt_high_cost;
+    size_t i;
+
+    for (i = 0; i < 4; i++) {
+        job_init(&jobs[i]);
+        jobs[i].pid = (unsigned long)(i + 1);
+        jobs[i].arrival_tick = 0;
+        jobs[i].burst_tick = (i == 0) ? 24 : 6;
+        jobs[i].remaining_tick = jobs[i].burst_tick;
+        jobs[i].priority = 3;
+    }
+
+    TEST_ASSERT(adaptive_optimize_quantum(jobs, 4, 0, &opt_no_cost));
+    TEST_ASSERT(opt_no_cost.count == 6);
+    TEST_ASSERT(opt_no_cost.optimal_quantum >= 1);
+    TEST_ASSERT(opt_no_cost.explanation[0] != '\0');
+
+    TEST_ASSERT(adaptive_optimize_quantum(jobs, 4, 3, &opt_high_cost));
+    TEST_ASSERT(opt_high_cost.optimal_quantum >= opt_no_cost.optimal_quantum);
+    return 0;
+}
+
 int main(void)
 {
     if (test_process_record_defaults() != 0) {
@@ -401,9 +426,10 @@ int main(void)
         test_group_summary_and_conversion() != 0 ||
         test_sample_conversion_aggregates_processes() != 0 ||
         test_adaptive_and_advisor() != 0 ||
-        test_group_advisor_and_whatif() != 0) {
+        test_group_advisor_and_whatif() != 0 ||
+        test_quantum_optimizer() != 0) {
         return 1;
     }
-    puts("PASS: Phase 1 through Phase 8 tests (13 test groups)");
+    puts("PASS: Phase 1 through Phase 8 tests (14 test groups)");
     return 0;
 }

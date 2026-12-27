@@ -177,3 +177,50 @@ int adaptive_write_report(FILE *file, const AdaptiveRecommendation *recommendati
                    validation->runs, validation->accuracy * 100.0) >= 0;
 }
 
+int adaptive_optimize_quantum(const Job *jobs, size_t count,
+                              unsigned long long context_cost,
+                              QuantumOptimizationResult *result)
+{
+    static const unsigned long long quanta[6] = {1, 2, 4, 8, 16, 32};
+    size_t i, best = 0;
+    double switch_weight = context_cost > 0 ? (double)context_cost : 0.25;
+
+    if (jobs == NULL || count == 0 || result == NULL) return 0;
+    memset(result, 0, sizeof(*result));
+    result->count = 6;
+
+    for (i = 0; i < 6; i++) {
+        SimulationResult sim;
+        double score;
+        simulation_result_init(&sim);
+        if (!simulate_round_robin(jobs, count, quanta[i], context_cost, &sim)) {
+            simulation_result_destroy(&sim);
+            return 0;
+        }
+        score = 0.50 * sim.average_waiting +
+                0.35 * sim.average_response +
+                0.15 * (double)sim.context_switches * switch_weight;
+        result->points[i].quantum = quanta[i];
+        result->points[i].context_switches = sim.context_switches;
+        result->points[i].makespan = sim.makespan;
+        result->points[i].average_waiting = sim.average_waiting;
+        result->points[i].average_response = sim.average_response;
+        result->points[i].average_turnaround = sim.average_turnaround;
+        result->points[i].score = score;
+        if (i == 0 || score < result->points[best].score) {
+            best = i;
+        }
+        simulation_result_destroy(&sim);
+    }
+
+    result->optimal_quantum = result->points[best].quantum;
+    result->optimal_score = result->points[best].score;
+    snprintf(result->explanation, sizeof(result->explanation),
+             "Optimal quantum = %llu ms (avg wait %.1f ms, response %.1f ms, %llu switches).",
+             result->optimal_quantum,
+             result->points[best].average_waiting,
+             result->points[best].average_response,
+             result->points[best].context_switches);
+    return 1;
+}
+
