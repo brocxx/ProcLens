@@ -90,7 +90,7 @@ int collector_sample(Collector *collector, unsigned long sample_index,
         record.os = copy_text("windows");
         record.sample_index = sample_index;
         record.timestamp_ms = timestamp_ms;
-        record.priority_raw = 0;
+        record.priority_raw = entry.pcPriClassBase;
         if (record.name == NULL || record.start_time == NULL || record.os == NULL) {
             clear_record(&record);
             collector_free_records(items, length);
@@ -100,7 +100,6 @@ int collector_sample(Collector *collector, unsigned long sample_index,
         process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
                               entry.th32ProcessID);
         if (process != NULL) {
-            record.priority_raw = (long)GetPriorityClass(process);
             if (GetProcessTimes(process, &creation, &exit_time, &kernel, &user)) {
                 record.cpu_time_ms = filetime_to_ms(&kernel, &user);
                 (void)snprintf(start_buffer, sizeof(start_buffer), "%lu:%lu",

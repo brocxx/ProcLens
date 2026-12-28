@@ -252,6 +252,10 @@ static int test_group_summary_and_conversion(void)
     process_record_init(&records[0]);
     process_record_init(&records[1]);
     records[0].pid = 10; records[0].ppid = 0; records[0].cpu_time_ms = 20;
+    records[0].os = "windows";
+    records[0].priority_raw = 8;
+    records[1].os = "windows";
+    records[1].priority_raw = 128;
     records[0].memory_kb = 100;
     records[1].pid = 11; records[1].ppid = 10; records[1].cpu_time_ms = 30;
     records[1].memory_kb = 200;
@@ -260,6 +264,9 @@ static int test_group_summary_and_conversion(void)
     TEST_ASSERT(((ProcessGroupSummary *)groups.data)->cpu_time_ms == 50);
     TEST_ASSERT(snapshot_records_to_jobs(records, 2, 1000, 0.5, &jobs));
     TEST_ASSERT(jobs.length == 2);
+    TEST_ASSERT(((Job *)jobs.data)[0].priority == 5);
+    TEST_ASSERT(((Job *)jobs.data)[1].priority == 8);
+    records[0].os = records[1].os = NULL;
     TEST_ASSERT(((Job *)jobs.data)->burst_tick > 0);
     TEST_ASSERT(((Job *)jobs.data)->name != NULL);
     dynamic_array_destroy(&groups);
@@ -280,6 +287,8 @@ static int test_sample_conversion_aggregates_processes(void)
     records[0].sample_index = 0; records[0].timestamp_ms = 0;
     records[1].pid = 20; records[1].ppid = 1; records[1].cpu_time_ms = 180;
     records[1].sample_index = 1; records[1].timestamp_ms = 1000;
+    records[1].os = "windows";
+    records[1].priority_raw = 8;
     records[1].name = malloc(sizeof("worker"));
     TEST_ASSERT(records[1].name != NULL);
     memcpy(records[1].name, "worker", sizeof("worker"));
@@ -291,6 +300,8 @@ static int test_sample_conversion_aggregates_processes(void)
     TEST_ASSERT(job->pid == 20);
     TEST_ASSERT(job->arrival_tick == 0);
     TEST_ASSERT(job->burst_tick == 540);
+    TEST_ASSERT(job->priority == 6);
+    records[1].os = NULL;
     TEST_ASSERT(strcmp(job->name, "worker") == 0);
     dynamic_array_destroy(&jobs);
     for (index = 0; index < 3; index++) process_record_destroy(&records[index]);

@@ -63,3 +63,11 @@ documentListeners.get('keydown')({key:'Escape',preventDefault(){escapePrevented=
 assert.equal(element('#palette').open,false);
 assert.ok(escapePrevented);
 console.log('PASS: 10 empty screens + 10 populated screens, escaping, chart values, simulated tab, error state and Escape key handling (DOM double)');
+
+const palette=vm.runInContext('pidColors(Array.from({length:500},(_,i)=>i*4))',context);
+assert.equal(new Set(palette.values()).size,500);
+assert.equal(vm.runInContext('pidColors([8,4,0]).get(8)',context),palette.get(8));
+const comparison=vm.runInContext('gantt()',context);
+assert.equal(comparison.match(/AVERAGE WAITING/g).length,2);
+assert.ok(comparison.indexOf('AVERAGE WAITING')<comparison.indexOf('timeline-second'));
+assert.ok(comparison.endsWith(vm.runInContext('metrics(state.runs[second])',context)+'</div></section></div>'));

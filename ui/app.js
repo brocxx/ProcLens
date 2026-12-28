@@ -13,7 +13,13 @@ const $ = (selector, node=document) => node.querySelector(selector);
 const $$ = (selector, node=document) => [...node.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const fmt = (value, digits=1) => Number.isFinite(Number(value)) && value !== null && value !== undefined ? Number(value).toLocaleString(undefined,{maximumFractionDigits:digits}) : '—';
-const color = pid => colors[Math.abs(Number(pid)) % colors.length];
+function pidColors(pids){
+  const ids=[...new Set(pids)].sort((a,b)=>a-b);
+  return new Map(ids.map((pid,i)=>{
+    const hue=(155+i*137.507764)%360;
+    return [pid,`hsl(${hue.toFixed(4)}, 72%, ${[69,56,79][i%3]}%)`];
+  }));
+}
 let state = {observed:[],jobs:[],runs:[],groups:[],recommendation:null,validation:null,mode:'empty'};
 let connected=false, busy=false, error='', active='overview', view='observed', filter='', sort='pid', cursor=0, playing=false, frame=0, chosen=0, second=1, secondarySelected=false;
 let config={quantum:2,context:0,interval:4,amount:1,algorithms:[0,1,2,3,4,5]};
@@ -87,6 +93,8 @@ function simulator(){
 function timeline(run,id='timeline'){
   if(!run?.events?.length)return empty('No execution timeline','Run a simulation to inspect its Gantt chart.');
   const events=run.events, end=Math.max(1,...events.map(e=>Number(e.end_tick))), pids=[...new Set(events.filter(e=>e.kind===1).map(e=>e.pid))];
+  const palette=pidColors([...state.jobs.map(j=>j.pid),...pids]);
+  const color=pid=>palette.get(pid);
   const labels=[...pids,'IDLE','CS'], width=900, left=85, plot=790, height=labels.length*34+45;
   const rows=labels.map((pid,i)=>`<text x="4" y="${i*34+23}">${typeof pid==='number'?'P'+esc(pid):pid}</text><line x1="${left}" y1="${i*34+33}" x2="885" y2="${i*34+33}" stroke="var(--border)"/>`).join('');
   const slices=events.map(e=>{const label=e.kind===1?e.pid:e.kind===2?'IDLE':'CS',row=labels.indexOf(label),x=left+e.start_tick/end*plot,w=Math.max(.8,(e.end_tick-e.start_tick)/end*plot);return `<rect x="${x}" y="${row*34+8}" width="${w}" height="20" rx="3" fill="${e.kind===1?color(e.pid):e.kind===2?'var(--border)':'var(--warn)'}"><title>${esc(label)} · ${e.start_tick}–${e.end_tick} ms</title></rect>`;}).join('');
@@ -96,7 +104,7 @@ function timeline(run,id='timeline'){
 function gantt(){
   const run=state.runs[chosen],end=run?.makespan??Math.max(1,...(run?.events||[]).map(e=>e.end_tick));
   return heading('EXECUTION REPLAY','Every slice tells a story.','Play back the simulated schedule. Compare two policies on one workload.')+
-    (state.runs.length?`<div class="section-head"><label>Primary policy <select id="gantt-primary">${runOptions(chosen)}</select></label><div class="actions">${button('play',playing?'Ⅱ Pause':'▷ Play')}<output id="cursor-label">${fmt(cursor)} ms</output></div></div><label for="scrub" class="stat-note">Simulation time</label><input id="scrub" type="range" min="0" max="${end}" step="0.1" value="${Math.min(cursor,end)}"><div class="grid two"><section class="card"><h2>${esc(run.name)}</h2>${timeline(run)}</section><section class="card"><label>Compare with <select id="gantt-secondary">${runOptions(second)}</select></label>${timeline(state.runs[second],'timeline-second')}</section></div><div class="spacer">${metrics(run)}</div>`:empty('No timeline yet','Select policies and run the simulator.',`<a class="button primary" href="#simulator">Open simulator →</a>`));
+    (state.runs.length?`<div class="section-head"><label>Primary policy <select id="gantt-primary">${runOptions(chosen)}</select></label><div class="actions">${button('play',playing?'Ⅱ Pause':'▷ Play')}<output id="cursor-label">${fmt(cursor)} ms</output></div></div><label for="scrub" class="stat-note">Simulation time</label><input id="scrub" type="range" min="0" max="${end}" step="0.1" value="${Math.min(cursor,end)}"><div class="grid two"><section class="card"><h2>${esc(run.name)}</h2>${timeline(run)}<div class="policy-summary spacer">${metrics(run)}</div></section><section class="card"><label>Compare with <select id="gantt-secondary">${runOptions(second)}</select></label>${timeline(state.runs[second],'timeline-second')}<div class="policy-summary spacer">${metrics(state.runs[second])}</div></section></div>`:empty('No timeline yet','Select policies and run the simulator.',`<a class="button primary" href="#simulator">Open simulator →</a>`));
 }
 function bars(metric,unit){
   const max=Math.max(1,...state.runs.map(r=>Number(r[metric])||0));

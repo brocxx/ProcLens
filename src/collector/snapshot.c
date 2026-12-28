@@ -174,6 +174,30 @@ int snapshot_load_csv(const char *path, DynamicArray *records)
     return 1;
 }
 
+static unsigned int simulation_priority(const ProcessRecord *record)
+{
+    long base = record->priority_raw;
+    if (record->os == NULL || strcmp(record->os, "windows") != 0) {
+        return base < 0 ? 0U : base > 9 ? 9U : (unsigned int)base;
+    }
+    /* Older Windows CSV files stored GetPriorityClass flags. */
+    switch (base) {
+        case 64: return 1;     /* idle */
+        case 16384: return 3;  /* below normal */
+        case 0:                /* unavailable */
+        case 32: return 5;     /* normal */
+        case 32768: return 7;  /* above normal */
+        case 128: return 8;    /* high */
+        case 256: return 9;    /* realtime */
+    }
+    /* Preserve one-step differences around the normal base of 8. */
+    if (base < 1 || base > 31) return 5;
+    if (base <= 3) return 1;
+    if (base >= 16) return 9;
+    if (base >= 11) return 8;
+    return (unsigned int)(base - 3);
+}
+
 int snapshot_records_to_jobs(const ProcessRecord *records, size_t count,
                              unsigned long long interval_ms, double alpha,
                              DynamicArray *jobs)
@@ -191,7 +215,6 @@ int snapshot_records_to_jobs(const ProcessRecord *records, size_t count,
         double estimate;
         size_t other;
         int already_added = 0;
-        unsigned int priority;
         for (other = 0; other < index; other++) {
             if (records[other].pid == records[index].pid) {
                 already_added = 1;
@@ -228,8 +251,16 @@ int snapshot_records_to_jobs(const ProcessRecord *records, size_t count,
             job.burst_tick = 1;
         }
         job.remaining_tick = job.burst_tick;
-        priority = last->priority_raw < 0 ? 0U : (unsigned int)last->priority_raw;
-        job.priority = priority > 9U ? 9U : priority;
+        job.priority = simulation_priority(last);
+        /* Favor short active bursts within the Windows normal class. */
+        if (last->os && strcmp(last->os, "windows") == 0 &&
+            (last->priority_raw == 8 || last->priority_raw == 32) &&
+            cpu_delta > 0 && last->timestamp_ms > first->timestamp_ms) {
+            double share = (double)cpu_delta /
+                           (double)(last->timestamp_ms - first->timestamp_ms);
+            if (share < 0.10) job.priority = 6;
+            if (share >= 0.50) job.priority = 4;
+        }
         if (job.name == NULL || !dynamic_array_push(jobs, &job)) {
             job_destroy(&job);
             dynamic_array_destroy(jobs);
