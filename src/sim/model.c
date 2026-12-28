@@ -17,6 +17,7 @@ void process_record_init(ProcessRecord *record)
     record->memory_kb = 0;
     record->sample_index = 0;
     record->timestamp_ms = 0;
+    record->first_seen_ms = 0;
 }
 
 void process_record_destroy(ProcessRecord *record)

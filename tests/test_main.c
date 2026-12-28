@@ -297,6 +297,32 @@ static int test_sample_conversion_aggregates_processes(void)
     return 0;
 }
 
+static int test_platform_priority_mapping(void)
+{
+    ProcessRecord records[2];
+    DynamicArray jobs;
+    Job *first, *second;
+    process_record_init(&records[0]);
+    process_record_init(&records[1]);
+    records[0].pid = 30; records[0].priority_raw = 0x80L;
+    records[0].os = malloc(sizeof("windows"));
+    TEST_ASSERT(records[0].os != NULL);
+    memcpy(records[0].os, "windows", sizeof("windows"));
+    records[1].pid = 31; records[1].priority_raw = -20;
+    records[1].os = malloc(sizeof("macos"));
+    TEST_ASSERT(records[1].os != NULL);
+    memcpy(records[1].os, "macos", sizeof("macos"));
+    TEST_ASSERT(snapshot_records_to_jobs(records, 2, 1000, 0.5, &jobs));
+    first = dynamic_array_at(&jobs, 0);
+    second = dynamic_array_at(&jobs, 1);
+    TEST_ASSERT(first->priority == 8);
+    TEST_ASSERT(second->priority == 9);
+    dynamic_array_destroy(&jobs);
+    process_record_destroy(&records[0]);
+    process_record_destroy(&records[1]);
+    return 0;
+}
+
 static int test_adaptive_and_advisor(void)
 {
     Job jobs[3];
@@ -402,12 +428,16 @@ static int test_quantum_optimizer(void)
         jobs[i].priority = 3;
     }
 
-    TEST_ASSERT(adaptive_optimize_quantum(jobs, 4, 0, &opt_no_cost));
-    TEST_ASSERT(opt_no_cost.count == 6);
+    TEST_ASSERT(adaptive_optimize_quantum(jobs, 4, 0,
+                                          QUANTUM_OBJECTIVE_BALANCED, &opt_no_cost));
+    TEST_ASSERT(opt_no_cost.count == QUANTUM_SWEEP_MAX);
+    TEST_ASSERT(opt_no_cost.points[0].quantum == 1);
+    TEST_ASSERT(opt_no_cost.points[opt_no_cost.count - 1].quantum == QUANTUM_SWEEP_MAX);
     TEST_ASSERT(opt_no_cost.optimal_quantum >= 1);
     TEST_ASSERT(opt_no_cost.explanation[0] != '\0');
 
-    TEST_ASSERT(adaptive_optimize_quantum(jobs, 4, 3, &opt_high_cost));
+    TEST_ASSERT(adaptive_optimize_quantum(jobs, 4, 3,
+                                          QUANTUM_OBJECTIVE_BALANCED, &opt_high_cost));
     TEST_ASSERT(opt_high_cost.optimal_quantum >= opt_no_cost.optimal_quantum);
     return 0;
 }
@@ -427,11 +457,12 @@ int main(void)
         test_comparison_and_reports() != 0 ||
         test_group_summary_and_conversion() != 0 ||
         test_sample_conversion_aggregates_processes() != 0 ||
+        test_platform_priority_mapping() != 0 ||
         test_adaptive_and_advisor() != 0 ||
         test_group_advisor_and_whatif() != 0 ||
         test_quantum_optimizer() != 0) {
         return 1;
     }
-    puts("PASS: Phase 1 through Phase 8 tests (14 test groups)");
+    puts("PASS: Phase 1 through Phase 8 tests (15 test groups)");
     return 0;
 }

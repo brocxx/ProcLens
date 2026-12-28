@@ -56,3 +56,9 @@ Implement and connect the overview, processes, tree, simulator, Gantt, compare, 
 
 Complete README, exam notes, demo script, full test run, bug sweep, and dead-code cleanup.
 
+## Follow-up UI improvement
+
+Captured process rows show their first-seen offset from the start of the capture
+window as `First observed`, not the process's actual OS start time. Raw OS
+priorities use fixed platform-specific mappings into the simulator's 0-9 range.
+

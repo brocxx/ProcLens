@@ -179,44 +179,67 @@ int adaptive_write_report(FILE *file, const AdaptiveRecommendation *recommendati
 
 int adaptive_optimize_quantum(const Job *jobs, size_t count,
                               unsigned long long context_cost,
+                              QuantumObjective objective,
                               QuantumOptimizationResult *result)
 {
-    static const unsigned long long quanta[6] = {1, 2, 4, 8, 16, 32};
     size_t i, best = 0;
-    double switch_weight = context_cost > 0 ? (double)context_cost : 0.25;
+    double min_wait = 0.0, max_wait = 0.0;
+    double min_response = 0.0, max_response = 0.0;
+    unsigned long long min_switches = 0, max_switches = 0;
 
-    if (jobs == NULL || count == 0 || result == NULL) return 0;
+    if (jobs == NULL || count == 0 || result == NULL ||
+        objective > QUANTUM_OBJECTIVE_SWITCHES) return 0;
     memset(result, 0, sizeof(*result));
-    result->count = 6;
+    result->count = QUANTUM_SWEEP_MAX;
+    result->objective = objective;
 
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < QUANTUM_SWEEP_MAX; i++) {
         SimulationResult sim;
-        double score;
         simulation_result_init(&sim);
-        if (!simulate_round_robin(jobs, count, quanta[i], context_cost, &sim)) {
+        if (!simulate_round_robin(jobs, count, i + 1, context_cost, &sim)) {
             simulation_result_destroy(&sim);
             return 0;
         }
-        score = 0.50 * sim.average_waiting +
-                0.35 * sim.average_response +
-                0.15 * (double)sim.context_switches * switch_weight;
-        result->points[i].quantum = quanta[i];
+        result->points[i].quantum = i + 1;
         result->points[i].context_switches = sim.context_switches;
         result->points[i].makespan = sim.makespan;
         result->points[i].average_waiting = sim.average_waiting;
         result->points[i].average_response = sim.average_response;
         result->points[i].average_turnaround = sim.average_turnaround;
-        result->points[i].score = score;
-        if (i == 0 || score < result->points[best].score) {
-            best = i;
-        }
         simulation_result_destroy(&sim);
+    }
+
+    min_wait = max_wait = result->points[0].average_waiting;
+    min_response = max_response = result->points[0].average_response;
+    min_switches = max_switches = result->points[0].context_switches;
+    for (i = 1; i < result->count; i++) {
+        QuantumCandidatePoint *p = &result->points[i];
+        if (p->average_waiting < min_wait) min_wait = p->average_waiting;
+        if (p->average_waiting > max_wait) max_wait = p->average_waiting;
+        if (p->average_response < min_response) min_response = p->average_response;
+        if (p->average_response > max_response) max_response = p->average_response;
+        if (p->context_switches < min_switches) min_switches = p->context_switches;
+        if (p->context_switches > max_switches) max_switches = p->context_switches;
+    }
+    for (i = 0; i < result->count; i++) {
+        QuantumCandidatePoint *p = &result->points[i];
+        if (objective == QUANTUM_OBJECTIVE_RESPONSE) p->score = p->average_response;
+        else if (objective == QUANTUM_OBJECTIVE_WAITING) p->score = p->average_waiting;
+        else if (objective == QUANTUM_OBJECTIVE_SWITCHES) p->score = (double)p->context_switches;
+        else {
+            double wait_score = max_wait == min_wait ? 0.0 : (p->average_waiting - min_wait) / (max_wait - min_wait);
+            double response_score = max_response == min_response ? 0.0 : (p->average_response - min_response) / (max_response - min_response);
+            double switch_score = max_switches == min_switches ? 0.0 : (double)(p->context_switches - min_switches) / (double)(max_switches - min_switches);
+            p->score = (wait_score + response_score + switch_score) / 3.0;
+        }
+        if (i == 0 || p->score < result->points[best].score) best = i;
     }
 
     result->optimal_quantum = result->points[best].quantum;
     result->optimal_score = result->points[best].score;
     snprintf(result->explanation, sizeof(result->explanation),
-             "Optimal quantum = %llu ms (avg wait %.1f ms, response %.1f ms, %llu switches).",
+             "Best quantum in the 1-100 ms sweep for objective %u: %llu ms (wait %.1f ms, response %.1f ms, %llu switches).",
+             (unsigned int)objective,
              result->optimal_quantum,
              result->points[best].average_waiting,
              result->points[best].average_response,

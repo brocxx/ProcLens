@@ -45,9 +45,19 @@ typedef struct {
     double score;
 } QuantumCandidatePoint;
 
+#define QUANTUM_SWEEP_MAX 100
+
+typedef enum {
+    QUANTUM_OBJECTIVE_BALANCED,
+    QUANTUM_OBJECTIVE_RESPONSE,
+    QUANTUM_OBJECTIVE_WAITING,
+    QUANTUM_OBJECTIVE_SWITCHES
+} QuantumObjective;
+
 typedef struct {
-    QuantumCandidatePoint points[6];
+    QuantumCandidatePoint points[QUANTUM_SWEEP_MAX];
     size_t count;
+    QuantumObjective objective;
     unsigned long long optimal_quantum;
     double optimal_score;
     char explanation[256];
@@ -70,6 +80,7 @@ int adaptive_write_report(FILE *file, const AdaptiveRecommendation *recommendati
                           const AdaptiveValidation *validation);
 int adaptive_optimize_quantum(const Job *jobs, size_t count,
                               unsigned long long context_cost,
+                              QuantumObjective objective,
                               QuantumOptimizationResult *result);
 
 #endif

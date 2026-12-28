@@ -15,6 +15,7 @@ typedef struct {
     unsigned long long memory_kb;
     unsigned long sample_index;
     unsigned long long timestamp_ms;
+    unsigned long long first_seen_ms;
 } ProcessRecord;
 
 /* Simulated data derived from one or more observed records. */

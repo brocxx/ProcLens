@@ -30,6 +30,7 @@ static int copy_record(ProcessRecord *destination, const ProcessRecord *source)
     destination->memory_kb = source->memory_kb;
     destination->sample_index = source->sample_index;
     destination->timestamp_ms = source->timestamp_ms;
+    destination->first_seen_ms = source->first_seen_ms;
     destination->name = copy_text(source->name == NULL ? "" : source->name);
     destination->start_time = copy_text(source->start_time == NULL ? "" : source->start_time);
     destination->os = copy_text(source->os == NULL ? "" : source->os);
@@ -228,8 +229,26 @@ int snapshot_records_to_jobs(const ProcessRecord *records, size_t count,
             job.burst_tick = 1;
         }
         job.remaining_tick = job.burst_tick;
-        priority = last->priority_raw < 0 ? 0U : (unsigned int)last->priority_raw;
-        job.priority = priority > 9U ? 9U : priority;
+        if (last->os != NULL && strcmp(last->os, "windows") == 0) {
+            switch ((unsigned long)last->priority_raw) {
+            case 0x40UL: priority = 0; break;
+            case 0x4000UL: priority = 2; break;
+            case 0x20UL: priority = 4; break;
+            case 0x8000UL: priority = 6; break;
+            case 0x80UL: priority = 8; break;
+            case 0x100UL: priority = 9; break;
+            default: priority = 4; break;
+            }
+        } else if (last->os != NULL && strcmp(last->os, "macos") == 0) {
+            long nice = last->priority_raw;
+            if (nice < -20) nice = -20;
+            if (nice > 19) nice = 19;
+            priority = (unsigned int)(((20 - nice) * 9 + 20) / 40);
+        } else {
+            priority = last->priority_raw < 0 ? 0U : (unsigned int)last->priority_raw;
+            if (priority > 9U) priority = 9U;
+        }
+        job.priority = priority;
         if (job.name == NULL || !dynamic_array_push(jobs, &job)) {
             job_destroy(&job);
             dynamic_array_destroy(jobs);

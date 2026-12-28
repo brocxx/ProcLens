@@ -65,7 +65,7 @@ int collector_sample(Collector *collector, unsigned long sample_index,
     }
     *records = NULL;
     *count = 0;
-    pipe = popen("ps -axo pid=,ppid=,time=,pri=,rss=,comm=", "r");
+    pipe = popen("ps -axo pid=,ppid=,time=,ni=,rss=,comm=", "r");
     if (pipe == NULL) {
         return 0;
     }

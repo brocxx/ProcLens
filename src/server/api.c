@@ -166,9 +166,9 @@ static void write_observed(FILE *file, const DynamicArray *records)
         fprintf(file, "%s{\"pid\":%lu,\"ppid\":%lu,\"name\":", i ? "," : "", p->pid, p->ppid);
         json_string(file, p->name);
         fprintf(file, ",\"cpu_time_ms\":%llu,\"memory_kb\":%llu,\"memory_available\":%s,"
-                "\"priority_raw\":%ld,\"timestamp_ms\":%llu,\"sample_index\":%lu,\"start_time\":",
+                "\"priority_raw\":%ld,\"timestamp_ms\":%llu,\"sample_index\":%lu,\"first_seen_ms\":%llu,\"start_time\":",
                 p->cpu_time_ms, p->memory_kb, p->memory_kb == 0 ? "false" : "true",
-                p->priority_raw, p->timestamp_ms, p->sample_index);
+                p->priority_raw, p->timestamp_ms, p->sample_index, p->first_seen_ms);
         json_string(file, p->start_time); fputs(",\"os\":", file);
         json_string(file, p->os); fputc('}', file);
     }
@@ -204,6 +204,7 @@ static int compact_latest_observations(DynamicArray *records)
     }
     for (i = 0; i < records->length; i++) {
         int superseded = 0;
+        unsigned long long first_seen = ULLONG_MAX;
         for (j = i + 1; j < records->length; j++) {
             const ProcessRecord *current = dynamic_array_const_at(records, i);
             const ProcessRecord *candidate = dynamic_array_const_at(records, j);
@@ -214,7 +215,14 @@ static int compact_latest_observations(DynamicArray *records)
             }
         }
         if (!superseded) {
-            latest[count++] = *(ProcessRecord *)dynamic_array_at(records, i);
+            ProcessRecord *chosen = &latest[count++];
+            *chosen = *(ProcessRecord *)dynamic_array_at(records, i);
+            for (j = 0; j < records->length; j++) {
+                const ProcessRecord *candidate = dynamic_array_const_at(records, j);
+                if (candidate->pid == chosen->pid && candidate->timestamp_ms < first_seen)
+                    first_seen = candidate->timestamp_ms;
+            }
+            chosen->first_seen_ms = first_seen == ULLONG_MAX ? chosen->timestamp_ms : first_seen;
             retained[i] = 1;
         }
     }
@@ -519,14 +527,21 @@ static int sweep(ApiState *state, const char *query, FILE *file)
 {
     QuantumOptimizationResult opt;
     unsigned long cost;
+    char objective_name[16] = "balanced";
+    QuantumObjective objective = QUANTUM_OBJECTIVE_BALANCED;
     size_t i;
     if (!workload_allowed(state)) return failure(file,422,"Load a bounded workload first.");
-    if (!number(query,"context",0,0,10,&cost)) return failure(file,400,"Context cost must be 0-10 ms.");
-    if (!adaptive_optimize_quantum((Job *)state->jobs.data,state->jobs.length,cost,&opt)) {
+    if (!number(query,"context",0,0,10,&cost) || query_value(query,"objective",objective_name,sizeof(objective_name)) < 0)
+        return failure(file,400,"Invalid sweep settings.");
+    if (strcmp(objective_name,"response")==0) objective=QUANTUM_OBJECTIVE_RESPONSE;
+    else if (strcmp(objective_name,"waiting")==0) objective=QUANTUM_OBJECTIVE_WAITING;
+    else if (strcmp(objective_name,"switches")==0) objective=QUANTUM_OBJECTIVE_SWITCHES;
+    else if (strcmp(objective_name,"balanced")!=0) return failure(file,400,"Objective must be balanced, response, waiting or switches.");
+    if (!adaptive_optimize_quantum((Job *)state->jobs.data,state->jobs.length,cost,objective,&opt)) {
         return failure(file,500,"Quantum sweep failed.");
     }
-    fprintf(file,"{\"optimal_quantum\":%llu,\"optimal_score\":%.4f,\"explanation\":",
-            opt.optimal_quantum,opt.optimal_score);
+    fprintf(file,"{\"optimal_quantum\":%llu,\"optimal_score\":%.4f,\"objective\":\"%s\",\"explanation\":",
+            opt.optimal_quantum,opt.optimal_score,objective_name);
     json_string(file,opt.explanation);
     fputs(",\"points\":[",file);
     for(i=0;i<opt.count;i++) {

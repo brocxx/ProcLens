@@ -37,7 +37,8 @@ Simulated values are estimates: arrival time, burst time, remaining burst, and n
 - Burst is CPU time used per sampling interval, smoothed by `tau_next = alpha * tau_current + (1 - alpha) * tau_previous`.
 - The default smoothing factor is `alpha = 0.5`.
 - The minimum estimated burst is 1 tick.
-- OS priority is mapped to 0-9 using a documented per-OS table in the collector phase.
+- Windows priority classes map to fixed ranks 0, 2, 4, 6, 8, and 9 from idle to realtime.
+- macOS nice values are clamped to -20 through 19 and scaled in reverse to 0-9; 9 is highest.
 
 ## Safety and determinism
 

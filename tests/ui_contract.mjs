@@ -60,7 +60,7 @@ const validation = await json('/api/validate', 'POST');
 assert.ok(validation.validation?.runs > 0);
 const sweepRes = await json('/api/sweep?context=1', 'POST');
 assert.ok(sweepRes.optimal_quantum >= 1 && typeof sweepRes.explanation === 'string');
-assert.ok(Array.isArray(sweepRes.points) && sweepRes.points.length === 6);
+assert.ok(Array.isArray(sweepRes.points) && sweepRes.points.length === 100);
 assert.ok(typeof sweepRes.points[0].score === 'number');
 await json(`/api/advisor?pid=${state.jobs[0].pid}&priority=9`, 'POST');
 const analyzed = await json('/api/advisor/analyze', 'POST');
